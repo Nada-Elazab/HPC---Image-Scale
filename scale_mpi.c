@@ -12,16 +12,17 @@
 #define CHANNELS 4
 
 void scaleImage(
-    const unsigned char* inputImage,
+    const unsigned char* localInput,
     unsigned char* localOutput,
     int width,
     int height,
     int newWidth,
     float scaleFactor,
-    int startRow,
-    int endRow
+    int outputStartRow,
+    int outputEndRow,
+    int inputStartRow
 ) {
-    for (int y = startRow; y < endRow; y++) {
+    for (int y = outputStartRow; y < outputEndRow; y++) {
         for (int x = 0; x < newWidth; x++) {
 
             int startX = (int)(x / scaleFactor);
@@ -36,10 +37,13 @@ void scaleImage(
             for (int sy = startY; sy < endY && sy < height; sy++) {
                 for (int sx = startX; sx < endX && sx < width; sx++) {
 
-                    int srcIndex = (sy * width + sx) * CHANNELS;
+                    int localY = sy - inputStartRow;
+
+                    int srcIndex =
+                        (localY * width + sx) * CHANNELS;
 
                     for (int c = 0; c < CHANNELS; c++) {
-                        sum[c] += inputImage[srcIndex + c];
+                        sum[c] += localInput[srcIndex + c];
                     }
 
                     count++;
@@ -47,7 +51,7 @@ void scaleImage(
             }
 
             int dstIndex =
-                ((y - startRow) * newWidth + x) * CHANNELS;
+                ((y - outputStartRow) * newWidth + x) * CHANNELS;
 
             for (int c = 0; c < CHANNELS; c++) {
                 localOutput[dstIndex + c] =
@@ -73,9 +77,10 @@ int main(int argc, char* argv[]) {
 
     unsigned char* inputImage = NULL;
     unsigned char* outputImage = NULL;
+    unsigned char* localInput = NULL;
     unsigned char* localOutput = NULL;
 
-    // 1. Root process reads the image
+    // 1. Root reads the image
     if (rank == 0) {
         int original_channels;
 
@@ -101,10 +106,9 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    // 2. Broadcast image information
+    // 2. Broadcast dimensions
     MPI_Bcast(&width, 1, MPI_INT, 0, MPI_COMM_WORLD);
     MPI_Bcast(&height, 1, MPI_INT, 0, MPI_COMM_WORLD);
-    MPI_Bcast(&scaleFactor, 1, MPI_FLOAT, 0, MPI_COMM_WORLD);
 
     newWidth = (int)(width * scaleFactor);
     newHeight = (int)(height * scaleFactor);
@@ -121,37 +125,69 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    // 3. Allocate input buffer on other processes
-    if (rank != 0) {
-        inputImage = malloc(
-            (size_t)width * height * CHANNELS
-        );
-    }
+    // 3. Divide output rows among processes
+    int outputStartRow = rank * newHeight / size;
+    int outputEndRow = (rank + 1) * newHeight / size;
 
-    if (inputImage == NULL) {
+    int localOutputRows = outputEndRow - outputStartRow;
+
+    // 4. Calculate required input rows
+    int inputStartRow = (int)(outputStartRow / scaleFactor);
+    int inputEndRow = (int)(outputEndRow / scaleFactor);
+
+    if (inputEndRow > height)
+        inputEndRow = height;
+
+    int localInputRows = inputEndRow - inputStartRow;
+
+    // 5. Prepare Scatterv and Gatherv arrays
+    int* inputCounts = malloc(size * sizeof(int));
+    int* inputDispls = malloc(size * sizeof(int));
+
+    int* outputCounts = malloc(size * sizeof(int));
+    int* outputDispls = malloc(size * sizeof(int));
+
+    if (!inputCounts || !inputDispls ||
+        !outputCounts || !outputDispls) {
         MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
     }
 
-    // 4. Broadcast the complete input image
-    MPI_Bcast(
-        inputImage,
-        width * height * CHANNELS,
-        MPI_UNSIGNED_CHAR,
-        0,
-        MPI_COMM_WORLD
+    for (int p = 0; p < size; p++) {
+
+        int firstOutputRow = p * newHeight / size;
+        int lastOutputRow = (p + 1) * newHeight / size;
+
+        int firstInputRow = (int)(firstOutputRow / scaleFactor);
+        int lastInputRow = (int)(lastOutputRow / scaleFactor);
+
+        if (lastInputRow > height)
+            lastInputRow = height;
+
+        inputCounts[p] =
+            (lastInputRow - firstInputRow) * width * CHANNELS;
+
+        inputDispls[p] =
+            firstInputRow * width * CHANNELS;
+
+        outputCounts[p] =
+            (lastOutputRow - firstOutputRow) * newWidth * CHANNELS;
+
+        outputDispls[p] =
+            firstOutputRow * newWidth * CHANNELS;
+    }
+
+    // 6. Allocate local buffers
+    localInput = malloc(
+        (size_t)(localInputRows > 0 ? localInputRows : 1)
+        * width * CHANNELS
     );
-
-    // 5. Divide output rows among processes
-    int startRow = rank * newHeight / size;
-    int endRow = (rank + 1) * newHeight / size;
-
-    int localRows = endRow - startRow;
 
     localOutput = malloc(
-        (size_t)localRows * newWidth * CHANNELS
+        (size_t)(localOutputRows > 0 ? localOutputRows : 1)
+        * newWidth * CHANNELS
     );
 
-    if (localOutput == NULL && localRows > 0) {
+    if (!localInput || !localOutput) {
         MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
     }
 
@@ -160,101 +196,111 @@ int main(int argc, char* argv[]) {
             (size_t)newWidth * newHeight * CHANNELS
         );
 
-        if (outputImage == NULL) {
+        if (!outputImage) {
             MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
         }
-    }
-
-    // 6. Prepare Gatherv counts and displacements
-    int* counts = malloc(size * sizeof(int));
-    int* displacements = malloc(size * sizeof(int));
-
-    if (counts == NULL || displacements == NULL) {
-        MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
-    }
-
-    for (int p = 0; p < size; p++) {
-        int first = p * newHeight / size;
-        int last = (p + 1) * newHeight / size;
-
-        counts[p] = (last - first) * newWidth * CHANNELS;
-        displacements[p] = first * newWidth * CHANNELS;
     }
 
     // 7. Start timing
     MPI_Barrier(MPI_COMM_WORLD);
 
-    double startTime = MPI_Wtime();
+    double totalStart = MPI_Wtime();
 
-    // 8. Each process scales its assigned rows
-    scaleImage(
+    // 8. Scatter required input rows
+    MPI_Scatterv(
         inputImage,
+        inputCounts,
+        inputDispls,
+        MPI_UNSIGNED_CHAR,
+        localInput,
+        localInputRows * width * CHANNELS,
+        MPI_UNSIGNED_CHAR,
+        0,
+        MPI_COMM_WORLD
+    );
+
+    double computeStart = MPI_Wtime();
+
+    // 9. Scale assigned output rows
+    scaleImage(
+        localInput,
         localOutput,
         width,
         height,
         newWidth,
         scaleFactor,
-        startRow,
-        endRow
+        outputStartRow,
+        outputEndRow,
+        inputStartRow
     );
 
-    // 9. Gather output from all processes
+    double computeEnd = MPI_Wtime();
+
+    // 10. Gather output rows
     MPI_Gatherv(
         localOutput,
-        localRows * newWidth * CHANNELS,
+        localOutputRows * newWidth * CHANNELS,
         MPI_UNSIGNED_CHAR,
         outputImage,
-        counts,
-        displacements,
+        outputCounts,
+        outputDispls,
         MPI_UNSIGNED_CHAR,
         0,
         MPI_COMM_WORLD
     );
 
-    double endTime = MPI_Wtime();
+    double totalEnd = MPI_Wtime();
 
-    double localTime = endTime - startTime;
-    double totalTime;
+    // 11. Get maximum execution times
+    double localComputeTime = computeEnd - computeStart;
+    double localTotalTime = totalEnd - totalStart;
+
+    double maxComputeTime, maxTotalTime;
 
     MPI_Reduce(
-        &localTime,
-        &totalTime,
-        1,
-        MPI_DOUBLE,
-        MPI_MAX,
-        0,
-        MPI_COMM_WORLD
+        &localComputeTime, &maxComputeTime,
+        1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD
     );
 
-    // 10. Root saves image and prints execution time
+    MPI_Reduce(
+        &localTotalTime, &maxTotalTime,
+        1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD
+    );
+
+    // 12. Save output and print results
     if (rank == 0) {
 
-        stbi_write_png(
+        if (!stbi_write_png(
             "output.png",
             newWidth,
             newHeight,
             CHANNELS,
             outputImage,
             newWidth * CHANNELS
-        );
+        )) {
+            printf("Error saving image!\n");
+        }
 
-        printf("Original image: %d x %d\n", width, height);
+        printf("\nOriginal image: %d x %d\n", width, height);
         printf("Scaled image: %d x %d\n", newWidth, newHeight);
         printf("MPI processes: %d\n", size);
-        printf("Execution time: %.6f seconds\n", totalTime);
+        printf("Computation time: %.6f seconds\n", maxComputeTime);
+        printf("Total parallel time: %.6f seconds\n", maxTotalTime);
 
         free(outputImage);
     }
 
-    // 11. Free memory
+    // 13. Free memory
+    free(localInput);
     free(localOutput);
-    free(counts);
-    free(displacements);
+
+    free(inputCounts);
+    free(inputDispls);
+    free(outputCounts);
+    free(outputDispls);
 
     if (rank == 0)
         stbi_image_free(inputImage);
-    else
-        free(inputImage);
 
     MPI_Finalize();
 
