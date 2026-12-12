@@ -1,0 +1,103 @@
+nada@Nada-Elazab:~/Documents/lec7$ ./scale_cuda
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+Execution time: 0.001551 seconds
+nada@Nada-Elazab:~/Documents/lec7$ ./scale_cuda
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+Execution time: 0.001201 seconds
+nada@Nada-Elazab:~/Documents/lec7$ ./scale_cuda
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+Execution time: 0.001293 seconds
+nada@Nada-Elazab:~/Documents/lec7$ ./scale_cuda
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+Execution time: 0.001229 seconds
+nada@Nada-Elazab:~/Documents/lec7$ ./scale_cuda
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+Execution time: 0.001153 seconds
+nada@Nada-Elazab:~/Documents/lec7$ ./scale_cuda
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+Execution time: 0.001332 seconds
+nada@Nada-Elazab:~/Documents/lec7$ nvcc scale_cuda_sharedmem.cu -o scale_cuda_mem
+nada@Nada-Elazab:~/Documents/lec7$ ./scale_cuda_mem
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+Execution time: 0.003361 seconds
+nada@Nada-Elazab:~/Documents/lec7$ ./scale_cuda_mem
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+Execution time: 0.003283 seconds
+nada@Nada-Elazab:~/Documents/lec7$ ./scale_cuda_mem
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+Execution time: 0.003299 seconds
+nada@Nada-Elazab:~/Documents/lec7$ ./scale_cuda_mem
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+Execution time: 0.003244 seconds
+nada@Nada-Elazab:~/Documents/lec7$ 
+nada@Nada-Elazab:~/Documents/lec7$ nvcc scale_mpi_omp_cuda.cu -o scale_mpi_omp_cuda     -Xcompiler -fopenmp     $(mpicc --showme:compile)     $(mpicc --showme:link)
+stb_image.h(4355): warning #550-D: variable "old_limit" was set but never used
+     unsigned int cur, limit, old_limit;
+                              ^
+
+Remark: The warnings can be suppressed with "-diag-suppress <warning-number>"
+
+stb_image.h(5269): warning #550-D: variable "idata_limit_old" was set but never used
+                 stbi__uint32 idata_limit_old = idata_limit;
+                              ^
+
+nada@Nada-Elazab:~/Documents/lec7$ OMP_NUM_THREADS=2
+nada@Nada-Elazab:~/Documents/lec7$ OMP_NUM_THREADS=2 mpirun --oversubscribe -np 2 ./scale_mpi_omp_cuda
+
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+MPI processes: 2
+OpenMP threads per process: 2
+GPU processing time (H2D + kernels + D2H): 0.014068 seconds
+Total parallel time: 0.042154 seconds
+nada@Nada-Elazab:~/Documents/lec7$ OMP_NUM_THREADS=2 mpirun --oversubscribe -np 2 ./scale_mpi_omp_cuda
+
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+MPI processes: 2
+OpenMP threads per process: 2
+GPU processing time (H2D + kernels + D2H): 0.013653 seconds
+Total parallel time: 0.042301 seconds
+nada@Nada-Elazab:~/Documents/lec7$ OMP_NUM_THREADS=2 mpirun --oversubscribe -np 4 ./scale_mpi_omp_cuda
+
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+MPI processes: 4
+OpenMP threads per process: 2
+GPU processing time (H2D + kernels + D2H): 0.008038 seconds
+Total parallel time: 0.047818 seconds
+nada@Nada-Elazab:~/Documents/lec7$ OMP_NUM_THREADS=2 mpirun --oversubscribe -np 1 ./scale_mpi_omp_cuda
+
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+MPI processes: 1
+OpenMP threads per process: 2
+GPU processing time (H2D + kernels + D2H): 0.014349 seconds
+Total parallel time: 0.044655 seconds
+nada@Nada-Elazab:~/Documents/lec7$ OMP_NUM_THREADS=4 mpirun --oversubscribe -np 4 ./scale_mpi_omp_cuda
+
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+MPI processes: 4
+OpenMP threads per process: 4
+GPU processing time (H2D + kernels + D2H): 0.006831 seconds
+Total parallel time: 0.045821 seconds
+nada@Nada-Elazab:~/Documents/lec7$ OMP_NUM_THREADS=4 mpirun --oversubscribe -np 4 ./scale_mpi_omp_cuda
+
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+MPI processes: 4
+OpenMP threads per process: 4
+GPU processing time (H2D + kernels + D2H): 0.006738 seconds
+Total parallel time: 0.047638 seconds
+nada@Nada-Elazab:~/Documents/lec7$ 
