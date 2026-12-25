@@ -1,0 +1,5 @@
+numpy
+Pillow
+# mpi4py must be built against the same MPI as mpicc. Install it with:
+#   pip install --no-binary mpi4py mpi4py
+mpi4py

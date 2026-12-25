@@ -1,0 +1,7 @@
+build/
+__pycache__/
+*.pyc
+results.csv
+output*.png
+out_*.png
+phase5-terminal.txt
