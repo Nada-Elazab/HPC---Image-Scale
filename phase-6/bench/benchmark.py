@@ -3,7 +3,7 @@
     python bench/benchmark.py --bin build
     python bench/benchmark.py --bin build --input ../input.png --factors 10
 
-Each setup runs once to warm up, then --runs times; the table shows medians.
+All setups run once to warm up, then --runs rounds; the table shows medians.
 Writes bench/results.csv and bench/results.md, also after Ctrl+C. A run that takes
 longer than --timeout is stopped and reported, so one stuck program cannot block
 the rest.
@@ -125,63 +125,93 @@ def measure(options, rows):
 
         for image in images:
             for factor in options.factors:
-                expected = base = None
-                for name, ranks, extra in SETUPS:
-                    program = (options.bin / name).resolve()
-                    label = " ".join([name, f"ranks={ranks}" if ranks else "", *extra]).strip()
-                    if not program.is_file():
-                        print(f"{label}: NOT RUN (not built)")
-                        continue
-                    target = folder / "out.png"
-                    command = [str(program), str(image), str(target), factor, *extra]
-                    if ranks:
-                        command = [*shlex.split(options.mpi), str(ranks), *command]
-                    _, error = run(command, options.timeout)  # warm-up
-                    samples = []
-                    while not error and len(samples) < options.runs:
-                        times, error = run(command, options.timeout)
-                        samples.append(times)
-                    if error:
-                        print(f"{label}: NOT RUN ({error})")
-                        continue
+                measure_setups(options, folder / "out.png", image, factor, rows)
+
+
+def measure_setups(options, target, image, factor, rows):
+    """One round runs every setup once. If the machine slows down or speeds up
+    during the benchmark, all setups are affected instead of only some."""
+    samples, errors, same = {}, {}, {}
+    expected = None
+    try:
+        for number in range(options.runs + 1):
+            print(f"{image.name} factor {factor}: "
+                  + (f"round {number} of {options.runs}" if number else "warm-up"), flush=True)
+            for name, ranks, extra in SETUPS:
+                program = (options.bin / name).resolve()
+                label = " ".join([name, f"ranks={ranks}" if ranks else "", *extra]).strip()
+                if label in errors:
+                    continue
+                command = [str(program), str(image), str(target), factor, *extra]
+                if ranks:
+                    command = [*shlex.split(options.mpi), str(ranks), *command]
+                times, error = (run(command, options.timeout) if program.is_file()
+                                else (None, "not built"))
+                if error:
+                    errors[label] = error
+                    print(f"  {label}: NOT MEASURED ({error})", flush=True)
+                elif number:
+                    samples.setdefault(label, []).append(times)
+                else:
                     with Image.open(target) as opened:
                         pixels = np.array(opened)
                     if name == "scale_seq":
                         expected = pixels
-                    same = expected is not None and np.array_equal(pixels, expected)
-                    median = {s: statistics.median(t[s] for t in samples) for s in STAGES}
-                    base = base or median
-                    rows.append({"image": image.name, "factor": factor, "setup_name": label,
-                                 **median,
-                                 "compute_speedup": base["compute"] / max(median["compute"], 1e-9),
-                                 "work_speedup": base["work"] / max(median["work"], 1e-9),
-                                 "total_speedup": base["total"] / max(median["total"], 1e-9),
-                                 "identical": same})
-                    print(f"{image.name} factor {factor} {label}: compute "
-                          f"{median['compute']:.4f}s work {median['work']:.4f}s "
-                          f"total {median['total']:.4f}s identical={same}", flush=True)
+                    same[label] = expected is not None and np.array_equal(pixels, expected)
+    finally:  # also after Ctrl+C
+        base = None
+        for name, ranks, extra in SETUPS:
+            label = " ".join([name, f"ranks={ranks}" if ranks else "", *extra]).strip()
+            row = {"image": image.name, "factor": factor, "setup_name": label}
+            if label in errors or label not in samples:
+                row["status"] = errors.get(label, "stopped before it was measured")
+            else:
+                median = {s: statistics.median(t[s] for t in samples[label]) for s in STAGES}
+                base = base or median
+                row.update(median, status="ok", identical=same[label])
+                for stage in ("compute", "work", "total"):
+                    row[f"{stage}_speedup"] = base[stage] / max(median[stage], 1e-9)
+            rows.append(row)
 
 
 def write_results(rows):
-    if not rows:
+    done = [row for row in rows if row["status"] == "ok"]
+    if not done:
         print("nothing was measured")
         return 1
     here = Path(__file__).parent
+    fields = ["image", "factor", "setup_name", "status", *STAGES,
+              "compute_speedup", "work_speedup", "total_speedup", "identical"]
     with open(here / "results.csv", "w", newline="") as file:
-        writer = csv.DictWriter(file, rows[0].keys())
+        writer = csv.DictWriter(file, fields)
         writer.writeheader()
         writer.writerows(rows)
-    lines = ["| Image | Factor | Setup | GPU setup s | Transfer s | Compute s | Work s | Total s "
-             "| Compute speedup | Work speedup | Total speedup | Identical |",
+
+    lines = ["| Image | Factor | Setup | Load s | GPU setup s | Transfer s | Compute s | Work s "
+             "| Total s | Compute speedup | Work speedup | Identical |",
              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
-        lines.append(f"| {r['image']} | {r['factor']} | {r['setup_name']} | {r['setup']:.4f} "
-                     f"| {r['transfer']:.4f} | {r['compute']:.4f} | {r['work']:.4f} | {r['total']:.4f} "
-                     f"| {r['compute_speedup']:.2f} | {r['work_speedup']:.2f} | {r['total_speedup']:.2f} "
-                     f"| {'yes' if r['identical'] else 'NO'} |")
+        start = f"| {r['image']} | {r['factor']} | {r['setup_name']} "
+        if r["status"] != "ok":
+            lines.append(start + f"| {r['status']} " + "| " * 8 + "|")
+            continue
+        lines.append(start + "".join(f"| {r[s]:.4f} " for s in
+                                     ("load", "setup", "transfer", "compute", "work", "total"))
+                     + f"| {r['compute_speedup']:.2f} | {r['work_speedup']:.2f} "
+                     + f"| {'yes' if r['identical'] else 'NO'} |")
+
+    # Every setup loads the same file on one thread, so this time should not vary.
+    for image in sorted({r["image"] for r in done}):
+        loads = [r["load"] for r in done if r["image"] == image]
+        if max(loads) > 1.5 * min(loads):
+            warning = (f"WARNING: loading {image} took from {min(loads):.2f} to {max(loads):.2f} s, "
+                       "so the speed of the machine changed. Do not compare these setups.")
+            print(warning)
+            lines += ["", warning]
     (here / "results.md").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
     print(f"wrote {here / 'results.csv'} and {here / 'results.md'}")
-    if not all(row["identical"] for row in rows):
+    if not all(row["identical"] for row in done):
         print("ERROR: some outputs differ from scale_seq")
         return 1
     return 0

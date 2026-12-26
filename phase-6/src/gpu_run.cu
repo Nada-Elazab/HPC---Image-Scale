@@ -3,6 +3,7 @@
 #include "partition.h"
 
 #include <cuda_runtime.h>
+#include <stdlib.h>
 
 static int gpu_failed(cudaError_t error, const char *action)
 {
@@ -29,7 +30,16 @@ int gpu_open(const ScaleJob *job, const Options *options, int begin, int end,
 {
     int devices = 0, rows = end - begin;
     size_t available = 0, installed = 0;
-    cudaError_t error = cudaGetDeviceCount(&devices);
+    cudaError_t error;
+
+    /* CUDA normally loads a kernel at its first launch, which would be counted
+     * as compute time. Loading it at start-up counts it as setup. */
+#ifdef _WIN32
+    if (!getenv("CUDA_MODULE_LOADING")) _putenv_s("CUDA_MODULE_LOADING", "EAGER");
+#else
+    setenv("CUDA_MODULE_LOADING", "EAGER", 0);
+#endif
+    error = cudaGetDeviceCount(&devices);
 
     gpu->src = gpu->dst = NULL;
     if (error != cudaSuccess || devices == 0) {
