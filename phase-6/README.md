@@ -75,25 +75,28 @@ Each run prints load, setup, transfer, compute, save and total seconds.
 
 ## Test status
 
-Development was on a Windows laptop without a GPU. **Nothing has been run on
-Linux yet**, including this Makefile.
+Linux, Open MPI, NVIDIA GPU. All 633 tests passed:
 
-| Part | Status |
+| Program | Passed |
 |---|---|
-| `scale_seq` | 255 of 255 tests passed (Windows, MSVC) |
-| `scale_mpi` | 72 of 73 passed (Windows, Intel MPI); see below |
-| `scale_mpi_omp` | 93 of 94 passed (Windows, Intel MPI); see below |
-| The three CUDA programs | Compile with nvcc 13.5; **never run** |
-| Makefile, `make emulate`, `bench/benchmark.py` | **Never run** |
-| Speedups | **Not measured** |
+| `scale_seq` | 255 of 255 |
+| `scale_mpi` | 72 of 72 |
+| `scale_mpi_omp` | 93 of 93 |
+| `scale_cuda` | 58 of 58 |
+| `scale_cuda_sharedmem` | 58 of 58 |
+| `scale_mpi_omp_cuda` | 97 of 97 |
 
-The one failure in both MPI programs was the empty-text factor: the program
-reported a missing argument, apparently because the MPI launcher dropped it.
-That case now runs only for the programs started without MPI.
+**Known problem, cause not found:** `scale_mpi_omp_cuda` gets stuck on large
+images with 2 or 4 ranks and a GPU share of 90 or 100. It finished with 1 rank,
+and once with 2 ranks and a share of 50. The tests above used images up to
+240x160 and did not show it, so a 2000x2000 case was added afterwards. That
+case has not been run yet.
 
-An earlier build of `scale_seq` also ran under AddressSanitizer and UBSan with
-no reports. Two tests failed in that build and were then fixed; the sanitizers
-have not been repeated since.
+`make sanitize` and `make emulate` have not been reported from Linux. An early
+build of `scale_seq` ran under AddressSanitizer and UBSan on Windows with no reports.
+
+First measurements are in `bench/results.md`. The machine's speed changed during
+that run, so they are not final.
 
 No automatic test covers: running out of memory, one MPI rank failing during
 computation, a GPU error during computation, and files over 2 GB.

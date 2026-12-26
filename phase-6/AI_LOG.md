@@ -18,10 +18,10 @@ the plan, code, tests and documents.
 |---|---|---|
 | 1 Tests | `reference.py`, `run_tests.py` | Hand-worked examples pass |
 | 2 Sequential | `scale_core.h`, `app.c`, `image_io.c`, `scale_seq.c` | 255/255 |
-| 3 MPI | `mpi_app.c`, `scale_mpi.c` | 72/73, then the test was corrected |
-| 4 MPI + OpenMP | `scale_mpi_omp.c` | 93/94, same cause |
-| 5 to 7 CUDA | `gpu_run.cu` and three programs | Compiled only, not run |
-| 8 Benchmark, documents | `benchmark.py`, `README.md` | Not run |
+| 3 MPI | `mpi_app.c`, `scale_mpi.c` | 72/73, then the test was corrected: 72/72 |
+| 4 MPI + OpenMP | `scale_mpi_omp.c` | 93/94, same cause; then 93/93 |
+| 5 to 7 CUDA | `gpu_run.cu` and three programs | 213/213 on Linux with a GPU; hybrid stuck on large images |
+| 8 Benchmark, documents | `benchmark.py`, `README.md` | Run on Linux; 10 of 14 setups finished |
 
 ## Problems found by testing
 
@@ -30,6 +30,7 @@ the plan, code, tests and documents.
 | Huge image reported as "not a readable image" | `stbi_info` overwrites its own error reason | Call the decoder directly; it checks size first |
 | Cut-off JPEG gave an error, the test expected a warning | The plan wrongly assumed stb accepts such files | Kept the error, removed the unneeded warning code |
 | Empty factor gives a different message under MPI | The launcher appears to drop empty arguments | Test only without MPI |
+| Hybrid stuck on large images with 2 or more ranks | Not found yet; the tests only used small images | Large-image test added; problem still open |
 
 ## Problems avoided in design
 
@@ -51,5 +52,6 @@ the plan, code, tests and documents.
 
 ## Still to do on the Linux machine
 
-1. `make test`, `make sanitize`, and `make bench`.
-2. Put the results into the README's status table.
+1. Find why the hybrid gets stuck.
+2. Measure phase 5 and phase 6 again in one session.
+3. `make sanitize`.

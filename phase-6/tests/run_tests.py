@@ -9,6 +9,7 @@ are listed as NOT RUN. They are never counted as passed.
 import argparse
 import os
 import shlex
+import signal
 import struct
 import subprocess
 import sys
@@ -54,6 +55,28 @@ def read_pixels(path):
     return data[..., None] if data.ndim == 2 else data
 
 
+def run_with_timeout(command, seconds=60, **kwargs):
+    """Like subprocess.run, but a stuck program becomes a failed test. mpirun is
+    asked to stop first, so that it also stops its ranks."""
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True, start_new_session=True,
+                               **kwargs)
+    try:
+        stdout, stderr = process.communicate(timeout=seconds)
+        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            process.kill()
+        else:
+            os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+        return subprocess.CompletedProcess(command, 124, "", f"STUCK: stopped after {seconds} s")
+
+
 class Runner:
     def __init__(self, program, folder, mpi):
         self.name = program.stem
@@ -65,14 +88,20 @@ class Runner:
         command = [str(self.program), *map(str, arguments)]
         if self.name in MPI:
             command = [*self.mpi, str(ranks), *command]
-        return subprocess.run(command, capture_output=True, text=True,
-                              timeout=120, cwd=self.folder, **kwargs)
+        return run_with_timeout(command, cwd=self.folder, **kwargs)
 
 
 # ---------- Pixel tests ----------
 
 def pixel_cases(name):
     """Yields (height, width, channels, factor, ranks, options)."""
+    # Large enough for MPI and the GPU to behave as they do with real pictures.
+    # The hybrid once passed every small test and still got stuck on a large image.
+    large = [["--threads", "2", "--gpu-share", share] for share in ("50", "100")] \
+        if name == "scale_mpi_omp_cuda" else [[]]
+    for options in large:
+        yield 2000, 2000, 4, "10", 2 if name in MPI else 1, options
+
     if name == "scale_seq":
         for h, w in SIZES:
             for c in MODES:
