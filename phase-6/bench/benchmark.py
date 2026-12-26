@@ -20,18 +20,23 @@ import numpy as np
 from PIL import Image
 
 STAGES = ["load", "setup", "transfer", "compute", "save", "total"]
+# The same process and thread counts as phase-5/benchmark.py, so that the two can
+# be compared. A GPU share of 100 matches phase 5, where the GPU did every row.
 SETUPS = [
     ("scale_seq", None, []),
     ("scale_mpi", 2, []),
     ("scale_mpi", 4, []),
     ("scale_mpi_omp", 1, ["--threads", "4"]),
     ("scale_mpi_omp", 2, ["--threads", "2"]),
+    ("scale_mpi_omp", 4, ["--threads", "4"]),
     ("scale_cuda", None, []),
     ("scale_cuda_sharedmem", None, []),
-    ("scale_mpi_omp_cuda", 1, ["--threads", "4", "--gpu-share", "50"]),
-    ("scale_mpi_omp_cuda", 1, ["--threads", "4", "--gpu-share", "90"]),
-    ("scale_mpi_omp_cuda", 1, ["--threads", "4", "--gpu-share", "100"]),
+    ("scale_mpi_omp_cuda", 1, ["--threads", "2", "--gpu-share", "100"]),
+    ("scale_mpi_omp_cuda", 2, ["--threads", "2", "--gpu-share", "100"]),
+    ("scale_mpi_omp_cuda", 4, ["--threads", "2", "--gpu-share", "100"]),
+    ("scale_mpi_omp_cuda", 4, ["--threads", "4", "--gpu-share", "100"]),
     ("scale_mpi_omp_cuda", 2, ["--threads", "2", "--gpu-share", "90"]),
+    ("scale_mpi_omp_cuda", 2, ["--threads", "2", "--gpu-share", "50"]),
 ]
 
 
