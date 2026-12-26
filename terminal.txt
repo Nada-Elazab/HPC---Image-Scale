@@ -1,0 +1,41 @@
+nada@Nada-Elazab:~/Documents/lec7$ mpicc scale_mpi_omp.c -o scale_mpi_omp -fopenmp
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/ccMpsDLd.o: undefined reference to symbol 'pow@@GLIBC_2.29'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /usr/lib/x86_64-linux-gnu/libm.so.6: error adding symbols: DSO missing from command line
+collect2: error: ld returned 1 exit status
+nada@Nada-Elazab:~/Documents/lec7$ mpicc scale_mpi_omp.c -o scale_mpi_omp -fopenmp -lm
+nada@Nada-Elazab:~/Documents/lec7$ export OMP_NUM_THREADS=4
+nada@Nada-Elazab:~/Documents/lec7$ mpirun --oversubscribe -np 2 ./scale_mpi_omp
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+MPI processes: 2
+OpenMP threads per process: 4
+Execution time: 0.105288 seconds
+nada@Nada-Elazab:~/Documents/lec7$ gcc scale_sequential.c -o scale_sequential -lm
+cc1: fatal error: scale_sequential.c: No such file or directory
+compilation terminated.
+nada@Nada-Elazab:~/Documents/lec7$ gcc scale_seq.c -o scale_sequential -lm
+nada@Nada-Elazab:~/Documents/lec7$ ./scale_sequential
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+Execution time: 0.361944 seconds
+nada@Nada-Elazab:~/Documents/lec7$ mpicc scale_mpi.c -o scale_mpi
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/ccw8gyJM.o: undefined reference to symbol 'pow@@GLIBC_2.29'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /usr/lib/x86_64-linux-gnu/libm.so.6: error adding symbols: DSO missing from command line
+collect2: error: ld returned 1 exit status
+nada@Nada-Elazab:~/Documents/lec7$ mpicc scale_mpi.c -o scale_mpi -lm
+nada@Nada-Elazab:~/Documents/lec7$ mpirun --oversubscribe -np 2 ./scale_mpi
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+MPI processes: 2
+Execution time: 0.216841 seconds
+nada@Nada-Elazab:~/Documents/lec7$ mpirun --oversubscribe -np 4 ./scale_mpi
+Original image: 4000 x 4000
+Scaled image: 400 x 400
+MPI processes: 4
+Execution time: 0.188572 seconds
+
+--
+Best Regards,
+Eng. Nada Elazab
+Faculty of Computers and Artificial Intelligence Cairo University
+
