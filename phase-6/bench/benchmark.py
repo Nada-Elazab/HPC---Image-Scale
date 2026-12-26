@@ -4,12 +4,19 @@
     python bench/benchmark.py --bin build --input ../input.png --factors 10
 
 Each setup runs once to warm up, then --runs times; the table shows medians.
-Writes bench/results.csv and bench/results.md.
+Writes bench/results.csv and bench/results.md, also after Ctrl+C. A run that takes
+longer than --timeout is stopped and reported, so one stuck program cannot block
+the rest.
+
+"Work" is transfer + compute. Use it to compare with phase 5, which did not time
+loading and saving.
 """
 import argparse
 import csv
+import os
 import re
 import shlex
+import signal
 import statistics
 import subprocess
 import sys
@@ -19,7 +26,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-STAGES = ["load", "setup", "transfer", "compute", "save", "total"]
+STAGES = ["load", "setup", "transfer", "compute", "work", "save", "total"]
 # The same process and thread counts as phase-5/benchmark.py, so that the two can
 # be compared. A GPU share of 100 matches phase 5, where the GPU did every row.
 SETUPS = [
@@ -49,12 +56,40 @@ def make_image(path, size):
     Image.fromarray(pixels).save(path, compress_level=1)
 
 
-def run(command):
-    result = subprocess.run(command, capture_output=True, text=True)
-    if result.returncode:
-        lines = [line for line in result.stderr.splitlines() if "error:" in line]
-        return None, lines[0] if lines else f"exit {result.returncode}"
-    return {k: float(v) for k, v in re.findall(r"(\w+)=([\d.]+)", result.stdout)}, None
+def stop(process):
+    """Stop the program and, on Linux, every MPI rank it started."""
+    if os.name == "nt":
+        process.kill()
+    else:
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.communicate()
+
+
+def run(command, timeout):
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        stop(process)
+        return None, f"TIMED OUT after {timeout} s"
+    except KeyboardInterrupt:
+        stop(process)
+        raise
+    if process.returncode:
+        lines = [line for line in stderr.splitlines() if "error:" in line]
+        return None, lines[0] if lines else f"exit {process.returncode}"
+    times = {k: float(v) for k, v in re.findall(r"(\w+)=([\d.]+)", stdout)}
+    times["work"] = times["transfer"] + times["compute"]
+    return times, None
 
 
 def main():
@@ -66,9 +101,18 @@ def main():
     parser.add_argument("--sizes", type=int, nargs="+", default=[2000, 4000])
     parser.add_argument("--factors", nargs="+", default=["2", "10", "100"])
     parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument("--timeout", type=int, default=60, help="seconds allowed for one run")
     options = parser.parse_args()
 
-    rows, mismatch = [], False
+    rows = []
+    try:
+        measure(options, rows)
+    except KeyboardInterrupt:
+        print("\nstopped; writing the results measured so far")
+    return write_results(rows)
+
+
+def measure(options, rows):
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
         if options.input:
@@ -92,10 +136,10 @@ def main():
                     command = [str(program), str(image), str(target), factor, *extra]
                     if ranks:
                         command = [*shlex.split(options.mpi), str(ranks), *command]
-                    _, error = run(command)  # warm-up
+                    _, error = run(command, options.timeout)  # warm-up
                     samples = []
                     while not error and len(samples) < options.runs:
-                        times, error = run(command)
+                        times, error = run(command, options.timeout)
                         samples.append(times)
                     if error:
                         print(f"{label}: NOT RUN ({error})")
@@ -105,17 +149,20 @@ def main():
                     if name == "scale_seq":
                         expected = pixels
                     same = expected is not None and np.array_equal(pixels, expected)
-                    mismatch = mismatch or not same
                     median = {s: statistics.median(t[s] for t in samples) for s in STAGES}
                     base = base or median
                     rows.append({"image": image.name, "factor": factor, "setup_name": label,
                                  **median,
                                  "compute_speedup": base["compute"] / max(median["compute"], 1e-9),
+                                 "work_speedup": base["work"] / max(median["work"], 1e-9),
                                  "total_speedup": base["total"] / max(median["total"], 1e-9),
                                  "identical": same})
                     print(f"{image.name} factor {factor} {label}: compute "
-                          f"{median['compute']:.4f}s total {median['total']:.4f}s identical={same}")
+                          f"{median['compute']:.4f}s work {median['work']:.4f}s "
+                          f"total {median['total']:.4f}s identical={same}", flush=True)
 
+
+def write_results(rows):
     if not rows:
         print("nothing was measured")
         return 1
@@ -124,19 +171,20 @@ def main():
         writer = csv.DictWriter(file, rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
-    lines = ["| Image | Factor | Setup | GPU setup s | Transfer s | Compute s | Total s "
-             "| Compute speedup | Total speedup | Identical |",
-             "|---|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| Image | Factor | Setup | GPU setup s | Transfer s | Compute s | Work s | Total s "
+             "| Compute speedup | Work speedup | Total speedup | Identical |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         lines.append(f"| {r['image']} | {r['factor']} | {r['setup_name']} | {r['setup']:.4f} "
-                     f"| {r['transfer']:.4f} | {r['compute']:.4f} | {r['total']:.4f} "
-                     f"| {r['compute_speedup']:.2f} | {r['total_speedup']:.2f} "
+                     f"| {r['transfer']:.4f} | {r['compute']:.4f} | {r['work']:.4f} | {r['total']:.4f} "
+                     f"| {r['compute_speedup']:.2f} | {r['work_speedup']:.2f} | {r['total_speedup']:.2f} "
                      f"| {'yes' if r['identical'] else 'NO'} |")
     (here / "results.md").write_text("\n".join(lines) + "\n")
     print(f"wrote {here / 'results.csv'} and {here / 'results.md'}")
-    if mismatch:
+    if not all(row["identical"] for row in rows):
         print("ERROR: some outputs differ from scale_seq")
-    return 1 if mismatch else 0
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

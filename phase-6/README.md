@@ -21,7 +21,8 @@ The design and the reasons behind it are in `PLAN.md`; how it was built is in `A
     make            # builds what the installed compilers allow
     make test
     make sanitize   # memory and undefined-behaviour checks on scale_seq
-    make bench      # writes bench/results.md and bench/results.csv
+    make bench      # ../input.png at factor 10, as in phase 5; writes bench/results.md
+    make bench-full # more sizes and factors, takes much longer
 
 The CUDA versions also need the NVIDIA driver and CUDA toolkit (`nvcc`).
 Without a GPU, `make emulate` runs the CUDA kernels on CPU threads to check

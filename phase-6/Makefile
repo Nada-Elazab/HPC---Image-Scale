@@ -3,7 +3,8 @@
 #   make test       build and test
 #   make sanitize   test scale_seq with AddressSanitizer and UBSan
 #   make emulate    test the CUDA logic on the CPU, for machines without a GPU
-#   make bench      build and measure
+#   make bench      measure the phase 5 comparison: ../input.png, factor 10
+#   make bench-full measure more sizes and factors (takes much longer)
 CC      ?= gcc
 CXX     ?= g++
 MPICC   ?= mpicc
@@ -12,8 +13,9 @@ NVCC    ?= nvcc
 PYTHON  ?= python3
 MPIRUN  ?= mpirun --oversubscribe --bind-to none -np
 
-CFLAGS     ?= -O3
-NVCCFLAGS  ?= -O3
+# -O2 is what phase 5 used, which keeps the comparison fair.
+CFLAGS     ?= -O2
+NVCCFLAGS  ?= -O2
 ALL_CFLAGS := $(CFLAGS) -std=c11 -Wall -Wextra -Iinclude
 
 HAVE_MPI  := $(shell command -v $(MPICC) 2>/dev/null)
@@ -42,7 +44,7 @@ else
 $(info note: $(NVCC) not found, skipping the CUDA versions)
 endif
 
-.PHONY: all test sanitize emulate bench clean
+.PHONY: all test sanitize emulate bench bench-full clean
 all: $(PROGRAMS)
 
 $(B) $(E):
@@ -92,6 +94,9 @@ emulate: $(COMMON) $(B)/mpi_app.o | $(E)
 	    --only scale_cuda scale_cuda_sharedmem scale_mpi_omp_cuda
 
 bench: all
+	$(PYTHON) bench/benchmark.py --bin $(B) --mpi "$(MPIRUN)" --input ../input.png --factors 10
+
+bench-full: all
 	$(PYTHON) bench/benchmark.py --bin $(B) --mpi "$(MPIRUN)"
 
 clean:
